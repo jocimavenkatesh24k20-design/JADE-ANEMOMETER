@@ -90,6 +90,17 @@
     windVector: { vx: 0, vy: 0, speed: 0, angle: 0 },
     windBalance: { diff: 0, balanced: false, progress: 0, equalized: false },
     gust: { timer: 2.5, active: false, strength: 0, dir: 1 },
+    counterweight: {
+      x: 400,
+      y: 120,
+      targetY: 392,
+      vy: 0,
+      state: "warning", // "idle" | "warning" | "falling" | "broken"
+      timer: 2.8,
+      crackLevel: 0,
+      w: 44,
+      h: 34,
+    },
     leaves: Array.from({ length: 10 }, (_, i) => ({
       x: 130 + ((i * 61) % 540),
       y: 330 + ((i * 37) % 108),
@@ -168,6 +179,17 @@
     state.hazards = def.hazards.map((h) => ({ ...h }));
     state.particles = [];
     state.windBalance = { diff: 0, balanced: false, progress: 0, equalized: false };
+    state.counterweight = {
+      x: 400,
+      y: 118,
+      targetY: 392,
+      vy: 0,
+      state: "idle",
+      timer: 2.5,
+      crackLevel: 0,
+      w: 44,
+      h: 34,
+    };
     updateHUD();
   }
 
@@ -717,6 +739,96 @@
     }
   }
 
+  function drawCounterweight() {
+    const cw = state.counterweight;
+    if (cw.state === "broken") {
+      // Fading rubble ring on the stone deck
+      const alpha = Math.max(0, cw.timer / 1.6);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = "#8a9690";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(cw.x, cw.targetY, 26, 11, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#5c6863";
+      ctx.fillRect(cw.x - 14, cw.targetY - 4, 8, 6);
+      ctx.fillRect(cw.x + 6, cw.targetY - 2, 10, 5);
+      ctx.restore();
+      return;
+    }
+
+    // Floor telegraph warning ring before & during drop
+    if (cw.state === "warning" || cw.state === "falling") {
+      const pulse = 0.45 + Math.sin(state.animTime * 14) * 0.35;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 100, 88, ${pulse})`;
+      ctx.fillStyle = `rgba(255, 90, 75, ${pulse * 0.2})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(cw.x, cw.targetY, 28, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const shakeX =
+      cw.state === "warning"
+        ? Math.sin(state.animTime * 45) * (2.5 * cw.crackLevel)
+        : 0;
+    const drawX = cw.x + shakeX;
+    const drawY = cw.y;
+
+    // Brass chain when suspended
+    if (cw.state !== "falling") {
+      ctx.strokeStyle = "#d9b45b";
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      ctx.moveTo(cw.x, 0);
+      ctx.lineTo(drawX, drawY - cw.h / 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Carved stone counterweight block
+    ctx.save();
+    ctx.translate(drawX, drawY);
+    ctx.fillStyle = "#697570";
+    ctx.strokeStyle = cw.state === "warning" ? "#ff766b" : "#3a4542";
+    ctx.lineWidth = cw.state === "warning" ? 2.5 : 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-cw.w / 2, -cw.h / 2, cw.w, cw.h, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Jade inlay band
+    ctx.fillStyle = "#2b947f";
+    ctx.fillRect(-cw.w / 2 + 4, -4, cw.w - 8, 8);
+
+    // Progressive jagged crack effects
+    if (cw.crackLevel > 0.1 || cw.state === "falling") {
+      const level = cw.state === "falling" ? 1 : cw.crackLevel;
+      ctx.strokeStyle = "#182120";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, -cw.h / 2 + 2);
+      ctx.lineTo(2, -4);
+      if (level > 0.35) {
+        ctx.lineTo(-6, 6);
+        ctx.lineTo(3, cw.h / 2 - 2);
+      }
+      if (level > 0.65) {
+        ctx.moveTo(2, -4);
+        ctx.lineTo(13, 4);
+        ctx.moveTo(-6, 6);
+        ctx.lineTo(-15, 11);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawHazards() {
     for (const h of state.hazards) {
       const pulse = 1 + Math.sin(state.animTime * 6) * 0.08;
@@ -1209,6 +1321,55 @@
       }
     }
 
+    // Update cracking stone counterweight hazard
+    const cw = state.counterweight;
+    cw.timer -= dt;
+    if (cw.state === "idle") {
+      if (cw.timer <= 0) {
+        cw.state = "warning";
+        cw.timer = 2.0;
+        cw.crackLevel = 0;
+      }
+    } else if (cw.state === "warning") {
+      cw.crackLevel = Math.min(1, 1 - cw.timer / 2.0);
+      if (cw.timer <= 0) {
+        cw.state = "falling";
+        cw.vy = 40;
+      }
+    } else if (cw.state === "falling") {
+      cw.vy += 680 * dt;
+      cw.y += cw.vy * dt;
+      // Check hit against player while falling
+      if (
+        Math.abs(p.x - cw.x) < cw.w * 0.5 + p.r - 4 &&
+        Math.abs(p.y - cw.y) < cw.h * 0.5 + p.r - 4
+      ) {
+        state.phase = "lost";
+        state.shakeTime = 0.35;
+        spawnParticles(p.x, p.y, "#ff766b", 22);
+        updateHUD();
+        return;
+      }
+      if (cw.y >= cw.targetY) {
+        cw.y = cw.targetY;
+        cw.state = "broken";
+        cw.timer = 1.6;
+        state.shakeTime = 0.22;
+        spawnParticles(cw.x, cw.y, "#9aa59f", 18);
+        spawnParticles(cw.x, cw.y, "#f5d77f", 8);
+      }
+    } else if (cw.state === "broken") {
+      if (cw.timer <= 0) {
+        cw.x = 220 + Math.random() * 360;
+        cw.y = 118;
+        cw.targetY = 348 + Math.random() * 82;
+        cw.vy = 0;
+        cw.crackLevel = 0;
+        cw.state = "idle";
+        cw.timer = 2.4;
+      }
+    }
+
     // Clamp to perspective stone terrace & collide solidly with jade pedestals
     if (state.gust.strength > 0.05) {
       p.x += state.gust.dir * state.gust.strength * 42 * dt;
@@ -1342,6 +1503,7 @@
     ctx.globalAlpha = 1;
 
     drawHazards();
+    drawCounterweight();
     drawPlayer();
     drawParticles();
     drawMotes();

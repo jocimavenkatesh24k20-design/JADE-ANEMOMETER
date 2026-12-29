@@ -5,12 +5,20 @@
   const CANVAS_WIDTH = 800;
   const CANVAS_HEIGHT = 520;
 
+  // Playable terrace bounds (kept comfortably inside the stone deck)
+  const BOUNDS = {
+    minX: 80,
+    maxX: CANVAS_WIDTH - 80,
+    minY: 318,
+    maxY: 450,
+  };
+
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
 
   const hud = {
     level: document.getElementById("hud-level"),
-    keys: document.getElementById("hud-keys"),
+    seals: document.getElementById("hud-keys"),
     time: document.getElementById("hud-time"),
     restartBtn: document.getElementById("btn-restart"),
   };
@@ -23,16 +31,57 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  // Core game state shell (ready for gameplay mechanics & levels in Phase 3)
+  // ---------- Level Definitions (Easy Action Puzzle) ----------
+  const LEVELS = [
+    {
+      name: "Breeze Courtyard",
+      timeLimit: 45,
+      playerStart: { x: 400, y: 425 },
+      seals: [
+        { x: 185, y: 392 },
+        { x: 400, y: 344 },
+        { x: 615, y: 392 },
+      ],
+      hazards: [
+        { x: 250, y: 382, vx: 115, vy: 0, minX: 160, maxX: 640, r: 14 },
+      ],
+    },
+    {
+      name: "Jade Tempest",
+      timeLimit: 50,
+      playerStart: { x: 130, y: 418 },
+      seals: [
+        { x: 245, y: 344 },
+        { x: 400, y: 412 },
+        { x: 555, y: 344 },
+        { x: 670, y: 412 },
+      ],
+      hazards: [
+        { x: 210, y: 368, vx: 135, vy: 0, minX: 130, maxX: 670, r: 14 },
+        { x: 580, y: 412, vx: -120, vy: 0, minX: 150, maxX: 670, r: 14 },
+      ],
+    },
+  ];
+
+  // ---------- Core Game State ----------
   const state = {
-    phase: "terrace-preview",
-    level: 1,
-    totalLevels: 2,
-    keysCollected: 0,
-    keysTotal: 0,
-    elapsedSeconds: 0,
+    phase: "playing", // "playing" | "level-clear" | "won" | "lost"
+    levelIndex: 0,
+    timeLeft: 45,
     animTime: 0,
     lastFrameTime: 0,
+    shakeTime: 0,
+    player: {
+      x: 400,
+      y: 425,
+      r: 14,
+      speed: 225,
+      target: null, // optional mouse click-to-move target
+      trail: [],
+    },
+    seals: [],
+    hazards: [],
+    particles: [],
     input: {
       keys: new Set(),
       mouse: { x: 0, y: 0, inside: false },
@@ -41,7 +90,7 @@
 
   // Ambient floating jade/gold motes
   const motes = Array.from({ length: 24 }, (_, i) => ({
-    x: ((i * 73) % CANVAS_WIDTH),
+    x: (i * 73) % CANVAS_WIDTH,
     y: 90 + ((i * 41) % 330),
     r: 1.2 + (i % 3) * 0.7,
     speed: 6 + (i % 5) * 2.5,
@@ -56,23 +105,53 @@
     { x: 670, y: 112, w: 110, h: 18, speed: 7 },
   ];
 
-  function updateHUD() {
-    hud.level.textContent = `${state.level} / ${state.totalLevels}`;
-    hud.keys.textContent = `${state.keysCollected} / ${state.keysTotal}`;
-    hud.time.textContent = `${Math.floor(state.elapsedSeconds)}s`;
+  function spawnParticles(x, y, color, count = 14) {
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const speed = 45 + Math.random() * 95;
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 20,
+        r: 2.2 + Math.random() * 2.8,
+        life: 0.45 + Math.random() * 0.3,
+        maxLife: 0.75,
+        color,
+      });
+    }
   }
 
-  function resetState() {
-    state.keysCollected = 0;
-    state.keysTotal = 0;
-    state.elapsedSeconds = 0;
+  function loadLevel(index) {
+    const def = LEVELS[index];
+    state.levelIndex = index;
+    state.phase = "playing";
+    state.timeLeft = def.timeLimit;
+    state.shakeTime = 0;
+    state.player.x = def.playerStart.x;
+    state.player.y = def.playerStart.y;
+    state.player.target = null;
+    state.player.trail = [];
+    state.seals = def.seals.map((s) => ({ ...s, collected: false, r: 13 }));
+    state.hazards = def.hazards.map((h) => ({ ...h }));
+    state.particles = [];
     updateHUD();
+  }
+
+  function restartGame() {
+    loadLevel(0);
+  }
+
+  function updateHUD() {
+    const collected = state.seals.filter((s) => s.collected).length;
+    hud.level.textContent = `${state.levelIndex + 1} / ${LEVELS.length}`;
+    hud.seals.textContent = `${collected} / ${state.seals.length}`;
+    hud.time.textContent = `${Math.max(0, Math.ceil(state.timeLeft))}s`;
   }
 
   // ---------- Scene Drawing Helpers ----------
 
   function drawSkyAndMountains() {
-    // Twilight jade-gold imperial sky gradient
     const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
     sky.addColorStop(0, "#10232b");
     sky.addColorStop(0.38, "#1c3d46");
@@ -82,7 +161,7 @@
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-    // Pale moon / lantern halo
+    // Moon & halo
     const moonX = 615;
     const moonY = 92;
     const halo = ctx.createRadialGradient(moonX, moonY, 12, moonX, moonY, 90);
@@ -99,7 +178,7 @@
     ctx.arc(moonX, moonY, 26, 0, Math.PI * 2);
     ctx.fill();
 
-    // Drifting clouds
+    // Clouds
     ctx.fillStyle = "rgba(220, 238, 228, 0.12)";
     for (const c of clouds) {
       ctx.beginPath();
@@ -108,7 +187,7 @@
       ctx.fill();
     }
 
-    // Far misty mountain ridge
+    // Far mountains
     ctx.fillStyle = "#224249";
     ctx.beginPath();
     ctx.moveTo(0, 320);
@@ -125,7 +204,7 @@
     ctx.closePath();
     ctx.fill();
 
-    // Near mountain ridge
+    // Near mountains
     ctx.fillStyle = "#193237";
     ctx.beginPath();
     ctx.moveTo(0, 360);
@@ -145,7 +224,6 @@
     const half = width / 2;
     const tipLift = height * 0.38;
 
-    // Roof shadow underside
     ctx.fillStyle = "#103b35";
     ctx.beginPath();
     ctx.moveTo(cx - half - 4, y - tipLift + 3);
@@ -155,7 +233,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // Main curved jade-tile roof
     const grad = ctx.createLinearGradient(cx, y - height, cx, y);
     grad.addColorStop(0, "#2c9987");
     grad.addColorStop(0.6, color);
@@ -169,7 +246,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // Gold ridge trim
     ctx.strokeStyle = "#d9b45b";
     ctx.lineWidth = 2.2;
     ctx.beginPath();
@@ -177,7 +253,6 @@
     ctx.quadraticCurveTo(cx, y + 2, cx + half + 10, y - tipLift);
     ctx.stroke();
 
-    // Ridge finial ornament
     ctx.fillStyle = "#e8c86f";
     ctx.beginPath();
     ctx.arc(cx, y - height - 2, 4, 0, Math.PI * 2);
@@ -189,7 +264,6 @@
     ctx.translate(x, y);
     ctx.rotate(swayAngle);
 
-    // Cord
     ctx.strokeStyle = "#d9b45b";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -197,7 +271,6 @@
     ctx.lineTo(0, 10);
     ctx.stroke();
 
-    // Warm glow
     const glow = ctx.createRadialGradient(0, 18, 2, 0, 18, 22);
     glow.addColorStop(0, "rgba(255, 200, 100, 0.5)");
     glow.addColorStop(1, "rgba(255, 160, 60, 0)");
@@ -206,7 +279,6 @@
     ctx.arc(0, 18, 22, 0, Math.PI * 2);
     ctx.fill();
 
-    // Lantern body
     ctx.fillStyle = "#c43c35";
     ctx.beginPath();
     ctx.ellipse(0, 18, 7, 9, 0, 0, Math.PI * 2);
@@ -215,7 +287,6 @@
     ctx.fillStyle = "#f2c96d";
     ctx.fillRect(-5, 9, 10, 2.5);
     ctx.fillRect(-5, 25, 10, 2.5);
-
     ctx.restore();
   }
 
@@ -224,20 +295,17 @@
     ctx.translate(cx, baseY);
     ctx.scale(scale, scale);
 
-    // Stone base plinth
     ctx.fillStyle = "#7c8782";
     ctx.fillRect(-58, -22, 116, 22);
     ctx.fillStyle = "#9aa59f";
     ctx.fillRect(-62, -26, 124, 6);
 
-    // Lower body (red lacquer pillars + warm lattice window)
     ctx.fillStyle = "#6e2524";
     ctx.fillRect(-42, -98, 84, 72);
     ctx.fillStyle = "#f2b85c";
     ctx.globalAlpha = 0.85;
     ctx.fillRect(-16, -74, 32, 34);
     ctx.globalAlpha = 1;
-    // Lattice bars
     ctx.strokeStyle = "#5c1f1e";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -247,15 +315,12 @@
     ctx.lineTo(16, -57);
     ctx.stroke();
 
-    // Lower pillars
     ctx.fillStyle = "#9e332f";
     ctx.fillRect(-46, -98, 8, 72);
     ctx.fillRect(38, -98, 8, 72);
 
-    // Lower roof
     drawCurvedRoof(0, -96, 126, 34);
 
-    // Upper tier
     ctx.fillStyle = "#6e2524";
     ctx.fillRect(-30, -158, 60, 48);
     ctx.fillStyle = "#f2b85c";
@@ -266,10 +331,8 @@
     ctx.fillRect(-34, -158, 7, 48);
     ctx.fillRect(27, -158, 7, 48);
 
-    // Upper roof
     drawCurvedRoof(0, -156, 98, 30);
 
-    // Spire
     ctx.strokeStyle = "#d9b45b";
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -281,11 +344,9 @@
     ctx.arc(0, -211, 4.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Swaying lanterns
     const sway = Math.sin(state.animTime * 1.8 + cx * 0.02) * 0.08;
     drawLantern(-54, -95, sway);
     drawLantern(54, -95, -sway * 0.85);
-
     ctx.restore();
   }
 
@@ -293,18 +354,15 @@
     const cx = CANVAS_WIDTH / 2;
     const baseY = 300;
 
-    // Back jade screen arch
     ctx.fillStyle = "#7c8782";
     ctx.fillRect(cx - 110, baseY - 12, 220, 12);
 
-    // Pillars
     ctx.fillStyle = "#8f2f2c";
     ctx.fillRect(cx - 88, baseY - 102, 10, 90);
     ctx.fillRect(cx - 32, baseY - 102, 10, 90);
     ctx.fillRect(cx + 22, baseY - 102, 10, 90);
     ctx.fillRect(cx + 78, baseY - 102, 10, 90);
 
-    // Crossbeam with jade plaque
     ctx.fillStyle = "#692321";
     ctx.fillRect(cx - 94, baseY - 104, 188, 14);
     ctx.fillStyle = "#298b78";
@@ -313,10 +371,8 @@
     ctx.fillRect(cx - 36, baseY - 102, 72, 18);
     ctx.strokeRect(cx - 36, baseY - 102, 72, 18);
 
-    // Pavilion roof
     drawCurvedRoof(cx, baseY - 104, 240, 44, "#1b6359");
 
-    // Swaying center lanterns
     const sway = Math.sin(state.animTime * 1.6) * 0.06;
     drawLantern(cx - 60, baseY - 89, sway);
     drawLantern(cx + 60, baseY - 89, -sway);
@@ -330,11 +386,9 @@
     const leftBot = 20;
     const rightBot = CANVAS_WIDTH - 20;
 
-    // Platform drop shadow
     ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
     ctx.fillRect(0, bottomY, CANVAS_WIDTH, CANVAS_HEIGHT - bottomY);
 
-    // Main stone deck surface (perspective trapezoid)
     const deckGrad = ctx.createLinearGradient(0, topY, 0, bottomY);
     deckGrad.addColorStop(0, "#8d9993");
     deckGrad.addColorStop(0.55, "#adb8b1");
@@ -348,12 +402,10 @@
     ctx.closePath();
     ctx.fill();
 
-    // Subtle stone masonry grid lines on the terrace
     ctx.strokeStyle = "rgba(42, 54, 52, 0.24)";
     ctx.lineWidth = 1.2;
-    const rows = 5;
-    for (let r = 1; r < rows; r++) {
-      const t = r / rows;
+    for (let r = 1; r < 5; r++) {
+      const t = r / 5;
       const y = topY + (bottomY - topY) * t;
       const lx = leftTop + (leftBot - leftTop) * t;
       const rx = rightTop + (rightBot - rightTop) * t;
@@ -362,18 +414,15 @@
       ctx.lineTo(rx, y);
       ctx.stroke();
     }
-    const cols = 10;
-    for (let c = 1; c < cols; c++) {
-      const t = c / cols;
-      const xTop = leftTop + (rightTop - leftTop) * t;
-      const xBot = leftBot + (rightBot - leftBot) * t;
+    for (let c = 1; c < 10; c++) {
+      const t = c / 10;
       ctx.beginPath();
-      ctx.moveTo(xTop, topY);
-      ctx.lineTo(xBot, bottomY);
+      ctx.moveTo(leftTop + (rightTop - leftTop) * t, topY);
+      ctx.lineTo(leftBot + (rightBot - leftBot) * t, bottomY);
       ctx.stroke();
     }
 
-    // Center inlaid jade medallion on the stone floor
+    // Center inlaid jade medallion
     const pulse = 0.78 + Math.sin(state.animTime * 2.2) * 0.22;
     ctx.save();
     ctx.translate(CANVAS_WIDTH / 2, (topY + bottomY) / 2 + 4);
@@ -394,7 +443,6 @@
     ctx.arc(0, 0, 68, 0, Math.PI * 2);
     ctx.fill();
 
-    // Inner compass star inlay
     ctx.strokeStyle = "#e6ca7a";
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -408,25 +456,20 @@
     }
     ctx.closePath();
     ctx.stroke();
-
     ctx.restore();
 
-    // Jade trim inlay strip along top edge
     ctx.fillStyle = "#2b947f";
     ctx.fillRect(leftTop, topY - 4, rightTop - leftTop, 6);
 
-    // Front stone cliff / platform wall
     const wallGrad = ctx.createLinearGradient(0, bottomY, 0, CANVAS_HEIGHT);
     wallGrad.addColorStop(0, "#5c6662");
     wallGrad.addColorStop(1, "#333b39");
     ctx.fillStyle = wallGrad;
     ctx.fillRect(leftBot, bottomY, rightBot - leftBot, CANVAS_HEIGHT - bottomY);
 
-    // Front carved stone edge highlight
     ctx.fillStyle = "#cbd4ce";
     ctx.fillRect(leftBot, bottomY, rightBot - leftBot, 5);
 
-    // Stone masonry blocks on front face
     ctx.strokeStyle = "rgba(20, 26, 25, 0.35)";
     ctx.lineWidth = 1.5;
     for (let x = leftBot + 60; x < rightBot; x += 60) {
@@ -436,7 +479,6 @@
       ctx.stroke();
     }
 
-    // Center stone steps
     const stepW = 140;
     const stepX = (CANVAS_WIDTH - stepW) / 2;
     for (let i = 0; i < 3; i++) {
@@ -446,7 +488,6 @@
       ctx.strokeRect(stepX - i * 8, bottomY + i * 15, stepW + i * 16, 15);
     }
 
-    // Balustrade pillars along the front terrace edge
     const postPositions = [52, 165, 285, 515, 635, 748];
     ctx.fillStyle = "#7e8a84";
     ctx.fillRect(52, bottomY - 22, 233, 6);
@@ -457,7 +498,6 @@
       ctx.fillRect(px - 8, bottomY - 34, 16, 36);
       ctx.fillStyle = "#2da38b";
       ctx.fillRect(px - 10, bottomY - 38, 20, 6);
-      // Small jade orb finial
       ctx.fillStyle = "#5ee6be";
       ctx.beginPath();
       ctx.arc(px, bottomY - 43, 5, 0, Math.PI * 2);
@@ -465,8 +505,7 @@
     }
   }
 
-  function drawJadePedestal(x, y) {
-    // Base pedestal
+  function drawJadeAnemometer(x, y, spinSpeed) {
     ctx.fillStyle = "#6c7873";
     ctx.fillRect(x - 16, y - 10, 32, 10);
     ctx.fillStyle = "#95a19b";
@@ -474,9 +513,8 @@
     ctx.fillStyle = "#d9b45b";
     ctx.fillRect(x - 14, y - 31, 28, 4);
 
-    // Floating rotating jade crystal/anemometer accent
-    const bob = Math.sin(state.animTime * 2.5 + x * 0.03) * 4;
-    const cy = y - 50 + bob;
+    const cy = y - 50;
+    const angle = state.animTime * spinSpeed;
 
     const glow = ctx.createRadialGradient(x, cy, 4, x, cy, 24);
     glow.addColorStop(0, "rgba(100, 245, 200, 0.55)");
@@ -486,18 +524,149 @@
     ctx.arc(x, cy, 24, 0, Math.PI * 2);
     ctx.fill();
 
-    // Diamond jade crystal
-    ctx.fillStyle = "#48d6ae";
-    ctx.strokeStyle = "#e8f7f0";
-    ctx.lineWidth = 1.2;
+    // Spinning anemometer cups/vanes
+    ctx.save();
+    ctx.translate(x, cy);
+    ctx.rotate(angle);
+    ctx.strokeStyle = "#d9b45b";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(15, 0);
+      ctx.stroke();
+      ctx.fillStyle = "#48d6ae";
+      ctx.beginPath();
+      ctx.arc(15, 0, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#e8f7f0";
     ctx.beginPath();
-    ctx.moveTo(x, cy - 12);
-    ctx.lineTo(x + 9, cy);
-    ctx.lineTo(x, cy + 12);
-    ctx.lineTo(x - 9, cy);
-    ctx.closePath();
+    ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawSeals() {
+    for (const s of state.seals) {
+      if (s.collected) continue;
+      const bob = Math.sin(state.animTime * 4 + s.x * 0.05) * 4;
+      const cy = s.y + bob;
+
+      const glow = ctx.createRadialGradient(s.x, cy, 2, s.x, cy, 24);
+      glow.addColorStop(0, "rgba(110, 255, 210, 0.65)");
+      glow.addColorStop(1, "rgba(40, 190, 150, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(s.x, cy, 24, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#3ce0b1";
+      ctx.strokeStyle = "#f2d680";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(s.x, cy - 12);
+      ctx.lineTo(s.x + 10, cy);
+      ctx.lineTo(s.x, cy + 12);
+      ctx.lineTo(s.x - 10, cy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  function drawHazards() {
+    for (const h of state.hazards) {
+      const pulse = 1 + Math.sin(state.animTime * 6) * 0.08;
+      const aura = ctx.createRadialGradient(h.x, h.y, 4, h.x, h.y, 26 * pulse);
+      aura.addColorStop(0, "rgba(255, 90, 75, 0.65)");
+      aura.addColorStop(1, "rgba(220, 40, 30, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, 26 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(h.x, h.y);
+      ctx.rotate(state.animTime * 4);
+      ctx.fillStyle = "#c9302c";
+      ctx.strokeStyle = "#ffd166";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, h.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffe082";
+      ctx.fillRect(-3, -h.r + 3, 6, 4);
+      ctx.fillRect(-3, h.r - 7, 6, 4);
+      ctx.restore();
+    }
+  }
+
+  function drawPlayer() {
+    const p = state.player;
+
+    // Soft trail
+    for (let i = 0; i < p.trail.length; i++) {
+      const t = p.trail[i];
+      const alpha = ((i + 1) / p.trail.length) * 0.25;
+      ctx.fillStyle = `rgba(250, 232, 165, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, p.r * (0.45 + (i / p.trail.length) * 0.45), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + 12, 12, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glow
+    const glow = ctx.createRadialGradient(p.x, p.y, 3, p.x, p.y, 26);
+    glow.addColorStop(0, "rgba(255, 240, 175, 0.7)");
+    glow.addColorStop(1, "rgba(255, 210, 110, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 26, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Player body (Golden Wind-Bearer orb)
+    ctx.fillStyle = "#f5d77f";
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    ctx.fillStyle = "#1c3d46";
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Click target marker
+    if (p.target && state.phase === "playing") {
+      ctx.strokeStyle = "rgba(255, 240, 175, 0.6)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(p.target.x, p.target.y, 7 + Math.sin(state.animTime * 8) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  function drawParticles() {
+    for (const pt of state.particles) {
+      const alpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   function drawMotes() {
@@ -512,45 +681,190 @@
     }
   }
 
-  function render() {
-    drawSkyAndMountains();
-    drawCenterPavilion();
+  function drawOverlay() {
+    if (state.phase === "playing") return;
 
-    // Flanking Imperial Towers
-    drawTower(128, 304, 0.92);
-    drawTower(CANVAS_WIDTH - 128, 304, 0.92);
+    ctx.fillStyle = "rgba(10, 20, 24, 0.65)";
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-    // Elevated carved stone terrace platform & jade inlays
-    drawStonePlatform();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
 
-    // Ornamental jade pedestals on terrace corners
-    drawJadePedestal(155, 368);
-    drawJadePedestal(CANVAS_WIDTH - 155, 368);
+    let title = "";
+    let subtitle = "";
+    let accent = "#48d6ae";
 
-    // Drifting ambient motes
-    drawMotes();
+    if (state.phase === "level-clear") {
+      title = "Level 1 Clear!";
+      subtitle = "Click or press Space for Level 2";
+    } else if (state.phase === "won") {
+      title = "Victory — Terrace Harmonized!";
+      subtitle = "Click or press R to play again";
+      accent = "#f5d77f";
+    } else if (state.phase === "lost") {
+      title = "Defeated";
+      subtitle = "Click or press R to restart immediately";
+      accent = "#ff766b";
+    }
 
-    // Subtle crisp frame border
-    ctx.strokeStyle = "rgba(217, 180, 91, 0.35)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(1, 1, CANVAS_WIDTH - 2, CANVAS_HEIGHT - 2);
+    ctx.fillStyle = accent;
+    ctx.font = "700 34px system-ui, -apple-system, sans-serif";
+    ctx.fillText(title, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 18);
+
+    ctx.fillStyle = "#e6edf5";
+    ctx.font = "500 17px system-ui, -apple-system, sans-serif";
+    ctx.fillText(subtitle, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 24);
   }
+
+  // ---------- Update & Game Loop ----------
 
   function update(dt) {
     state.animTime += dt;
 
+    if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
+
+    // Ambient clouds & motes always animate
     for (const c of clouds) {
       c.x += c.speed * dt;
       if (c.x > CANVAS_WIDTH + 40) c.x = -c.w - 40;
     }
-
     for (const m of motes) {
       m.y -= m.speed * dt;
       m.x += Math.sin(state.animTime + m.phase) * 6 * dt;
-      if (m.y < 60) {
-        m.y = 430;
+      if (m.y < 60) m.y = 430;
+    }
+
+    // Particles always animate
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) state.particles.splice(i, 1);
+    }
+
+    if (state.phase !== "playing") return;
+
+    // Timer
+    state.timeLeft -= dt;
+    if (state.timeLeft <= 0) {
+      state.timeLeft = 0;
+      state.phase = "lost";
+      state.shakeTime = 0.25;
+      updateHUD();
+      return;
+    }
+
+    // Player movement (keyboard overrides mouse target)
+    let dx = 0;
+    let dy = 0;
+    const keys = state.input.keys;
+    if (keys.has("arrowleft") || keys.has("a")) dx -= 1;
+    if (keys.has("arrowright") || keys.has("d")) dx += 1;
+    if (keys.has("arrowup") || keys.has("w")) dy -= 1;
+    if (keys.has("arrowdown") || keys.has("s")) dy += 1;
+
+    const p = state.player;
+    if (dx !== 0 || dy !== 0) {
+      p.target = null;
+      const len = Math.hypot(dx, dy);
+      p.x += (dx / len) * p.speed * dt;
+      p.y += (dy / len) * p.speed * dt;
+    } else if (p.target) {
+      const tx = p.target.x - p.x;
+      const ty = p.target.y - p.y;
+      const dist = Math.hypot(tx, ty);
+      if (dist > 4) {
+        const step = Math.min(dist, p.speed * dt);
+        p.x += (tx / dist) * step;
+        p.y += (ty / dist) * step;
+      } else {
+        p.target = null;
       }
     }
+
+    // Clamp to stone terrace
+    p.x = Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, p.x));
+    p.y = Math.max(BOUNDS.minY, Math.min(BOUNDS.maxY, p.y));
+
+    // Update trail
+    p.trail.push({ x: p.x, y: p.y });
+    if (p.trail.length > 8) p.trail.shift();
+
+    // Patrol hazards
+    for (const h of state.hazards) {
+      h.x += h.vx * dt;
+      if (h.x < h.minX) {
+        h.x = h.minX;
+        h.vx = Math.abs(h.vx);
+      } else if (h.x > h.maxX) {
+        h.x = h.maxX;
+        h.vx = -Math.abs(h.vx);
+      }
+
+      if (Math.hypot(p.x - h.x, p.y - h.y) < p.r + h.r - 4) {
+        state.phase = "lost";
+        state.shakeTime = 0.3;
+        spawnParticles(p.x, p.y, "#ff766b", 20);
+        updateHUD();
+        return;
+      }
+    }
+
+    // Collect seals
+    let remaining = 0;
+    for (const s of state.seals) {
+      if (s.collected) continue;
+      if (Math.hypot(p.x - s.x, p.y - s.y) < p.r + s.r) {
+        s.collected = true;
+        spawnParticles(s.x, s.y, "#48d6ae", 16);
+      } else {
+        remaining++;
+      }
+    }
+
+    if (remaining === 0) {
+      if (state.levelIndex < LEVELS.length - 1) {
+        state.phase = "level-clear";
+        spawnParticles(p.x, p.y, "#f5d77f", 22);
+      } else {
+        state.phase = "won";
+        spawnParticles(p.x, p.y, "#f5d77f", 30);
+      }
+    }
+
+    updateHUD();
+  }
+
+  function render() {
+    ctx.save();
+    if (state.shakeTime > 0) {
+      const mag = state.shakeTime * 18;
+      ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+    }
+
+    drawSkyAndMountains();
+    drawCenterPavilion();
+    drawTower(128, 304, 0.92);
+    drawTower(CANVAS_WIDTH - 128, 304, 0.92);
+    drawStonePlatform();
+
+    const collectedCount = state.seals.filter((s) => s.collected).length;
+    const anemometerSpeed = 2.0 + collectedCount * 1.4;
+    drawJadeAnemometer(155, 368, anemometerSpeed);
+    drawJadeAnemometer(CANVAS_WIDTH - 155, 368, -anemometerSpeed);
+
+    drawSeals();
+    drawHazards();
+    drawPlayer();
+    drawParticles();
+    drawMotes();
+    drawOverlay();
+
+    ctx.strokeStyle = "rgba(217, 180, 91, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, CANVAS_WIDTH - 2, CANVAS_HEIGHT - 2);
+    ctx.restore();
   }
 
   function loop(timestamp) {
@@ -563,7 +877,16 @@
     requestAnimationFrame(loop);
   }
 
-  // Input listeners (wired for keyboard & mouse controls)
+  // ---------- Input Handlers ----------
+
+  function handleAdvanceOrRestart() {
+    if (state.phase === "level-clear") {
+      loadLevel(state.levelIndex + 1);
+    } else if (state.phase === "won" || state.phase === "lost") {
+      restartGame();
+    }
+  }
+
   window.addEventListener("keydown", (event) => {
     const key = event.key.toLowerCase();
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
@@ -572,7 +895,9 @@
     state.input.keys.add(key);
 
     if (key === "r") {
-      resetState();
+      restartGame();
+    } else if (key === " ") {
+      handleAdvanceOrRestart();
     }
   });
 
@@ -587,17 +912,33 @@
     state.input.mouse.inside = true;
   });
 
+  canvas.addEventListener("mousedown", (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
+    const y = ((event.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
+
+    if (state.phase !== "playing") {
+      handleAdvanceOrRestart();
+      return;
+    }
+
+    state.player.target = {
+      x: Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, x)),
+      y: Math.max(BOUNDS.minY, Math.min(BOUNDS.maxY, y)),
+    };
+  });
+
   canvas.addEventListener("mouseleave", () => {
     state.input.mouse.inside = false;
   });
 
   hud.restartBtn.addEventListener("click", () => {
-    resetState();
+    restartGame();
     canvas.focus();
   });
 
   // Boot
   setupCanvas();
-  updateHUD();
+  loadLevel(0);
   requestAnimationFrame(loop);
 })();

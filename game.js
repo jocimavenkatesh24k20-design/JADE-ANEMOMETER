@@ -989,6 +989,37 @@
     ctx.fillText(subtitle, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 24);
   }
 
+  function clampToTerrace(p) {
+    // Match the perspective trapezoid of the stone terrace deck (topY=300..bottomY=472)
+    p.y = Math.max(BOUNDS.minY, Math.min(BOUNDS.maxY, p.y));
+    const t = (p.y - 300) / (472 - 300);
+    const leftEdge = 58 + (20 - 58) * t + p.r + 14;
+    const rightEdge = CANVAS_WIDTH - leftEdge;
+    p.x = Math.max(leftEdge, Math.min(rightEdge, p.x));
+  }
+
+  function resolvePedestalCollisions(p) {
+    for (const a of state.anemometers) {
+      const halfW = 22;
+      const top = a.y - 20;
+      const bottom = a.y + 4;
+      const closestX = Math.max(a.x - halfW, Math.min(p.x, a.x + halfW));
+      const closestY = Math.max(top, Math.min(p.y, bottom));
+      const dx = p.x - closestX;
+      const dy = p.y - closestY;
+      const dist = Math.hypot(dx, dy);
+      if (dist < p.r) {
+        if (dist > 0.0001) {
+          const push = p.r - dist;
+          p.x += (dx / dist) * push;
+          p.y += (dy / dist) * push;
+        } else {
+          p.y = bottom + p.r;
+        }
+      }
+    }
+  }
+
   // ---------- Update & Game Loop ----------
 
   function update(dt) {
@@ -1131,9 +1162,9 @@
       }
     }
 
-    // Clamp to stone terrace
-    p.x = Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, p.x));
-    p.y = Math.max(BOUNDS.minY, Math.min(BOUNDS.maxY, p.y));
+    // Clamp to perspective stone terrace & collide solidly with jade pedestals
+    resolvePedestalCollisions(p);
+    clampToTerrace(p);
 
     // Update trail
     p.trail.push({ x: p.x, y: p.y });

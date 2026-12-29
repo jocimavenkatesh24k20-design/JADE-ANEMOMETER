@@ -184,12 +184,24 @@
       y: 118,
       targetY: 392,
       vy: 0,
-      state: "idle",
-      timer: 2.5,
+      state: index === 0 ? "idle" : "warning",
+      timer: index === 0 ? 999 : 2.5,
       crackLevel: 0,
       w: 44,
       h: 34,
     };
+    // Start Level 1 rotors gently out of balance so the guided puzzle is immediately visible
+    if (index === 0) {
+      state.anemometers[0].omega = 2.0;
+      state.anemometers[1].omega = -3.8;
+      state.anemometers[0].boost = 0;
+      state.anemometers[1].boost = 1.6;
+    } else {
+      state.anemometers[0].omega = 1.6;
+      state.anemometers[1].omega = -4.2;
+      state.anemometers[0].boost = 0;
+      state.anemometers[1].boost = 2.0;
+    }
     updateHUD();
   }
 
@@ -1507,6 +1519,32 @@
     drawPlayer();
     drawParticles();
     drawMotes();
+
+    // Level 1 guided instruction banner
+    if (state.phase === "playing" && state.levelIndex === 0) {
+      const sealsLeft = state.seals.filter((s) => !s.collected).length;
+      const guideText = !state.windBalance.equalized
+        ? "Level 1: Drag a rotor or hold Q/E to equalize WEST & EAST gauges"
+        : sealsLeft > 0
+          ? `Great! Now collect ${sealsLeft} Jade Seal${sealsLeft === 1 ? "" : "s"} with WASD / Arrows / Click`
+          : "Harmonized!";
+      ctx.save();
+      ctx.fillStyle = "rgba(10, 22, 24, 0.78)";
+      ctx.strokeStyle = "rgba(217, 180, 91, 0.85)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(150, 14, 500, 30, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#f5f7f2";
+      ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(guideText, CANVAS_WIDTH / 2, 29);
+      ctx.restore();
+    }
+
     drawOverlay();
 
     ctx.strokeStyle = "rgba(217, 180, 91, 0.35)";

@@ -19,6 +19,7 @@
   const hud = {
     level: document.getElementById("hud-level"),
     seals: document.getElementById("hud-keys"),
+    wind: document.getElementById("hud-wind"),
     time: document.getElementById("hud-time"),
     restartBtn: document.getElementById("btn-restart"),
   };
@@ -86,6 +87,7 @@
       { x: 155, y: 368, dir: 1, angle: 0, omega: 1.8, boost: 0 },
       { x: CANVAS_WIDTH - 155, y: 368, dir: -1, angle: 0.8, omega: 1.8, boost: 0 },
     ],
+    windVector: { vx: 0, vy: 0, speed: 0, angle: 0 },
     input: {
       keys: new Set(),
       mouse: { x: 0, y: 0, inside: false },
@@ -160,10 +162,25 @@
     loadLevel(0);
   }
 
+  function computeWindVector() {
+    let vx = 0;
+    let vy = 0;
+    for (const a of state.anemometers) {
+      const mag = Math.abs(a.omega);
+      vx += mag * Math.cos(a.angle);
+      vy += mag * Math.sin(a.angle);
+    }
+    const speed = Math.hypot(vx, vy);
+    const angle = Math.atan2(vy, vx);
+    state.windVector = { vx, vy, speed, angle };
+    return state.windVector;
+  }
+
   function updateHUD() {
     const collected = state.seals.filter((s) => s.collected).length;
     hud.level.textContent = `${state.levelIndex + 1} / ${LEVELS.length}`;
     hud.seals.textContent = `${collected} / ${state.seals.length}`;
+    if (hud.wind) hud.wind.textContent = `${state.windVector.speed.toFixed(1)} m/s`;
     hud.time.textContent = `${Math.max(0, Math.ceil(state.timeLeft))}s`;
   }
 
@@ -899,14 +916,9 @@
       if (c.x > CANVAS_WIDTH + 40) c.x = -c.w - 40;
     }
 
-    const windBoost =
-      1 +
-      Math.min(
-        2.2,
-        state.anemometers.reduce((sum, a) => sum + Math.abs(a.omega), 0) / 8
-      );
-    const windDir =
-      state.anemometers.reduce((sum, a) => sum + a.omega, 0) >= 0 ? 1 : -1;
+    const wind = computeWindVector();
+    const windBoost = 1 + Math.min(2.2, wind.speed / 4);
+    const windDir = wind.vx >= 0 ? 1 : -1;
 
     for (const s of windStreams) {
       s.x += s.speed * windBoost * windDir * dt;

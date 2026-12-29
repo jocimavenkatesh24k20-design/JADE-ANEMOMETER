@@ -1922,6 +1922,67 @@
     { passive: false }
   );
 
+  // Touch controls for mobile/tablet screens
+  function getCanvasCoords(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((clientX - rect.left) / rect.width) * CANVAS_WIDTH,
+      y: ((clientY - rect.top) / rect.height) * CANVAS_HEIGHT,
+    };
+  }
+
+  canvas.addEventListener(
+    "touchstart",
+    (event) => {
+      if (event.touches.length === 0) return;
+      event.preventDefault();
+      const { x, y } = getCanvasCoords(event.touches[0].clientX, event.touches[0].clientY);
+      if (state.phase !== "playing") {
+        handleAdvanceOrRestart();
+        return;
+      }
+      const rotor = findRotorAt(x, y, 42);
+      if (rotor) {
+        state.input.draggingRotor = rotor;
+        const hub = getRotorHub(rotor);
+        rotor.angle = Math.atan2(y - hub.y, x - hub.x);
+        return;
+      }
+      state.player.target = {
+        x: Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, x)),
+        y: Math.max(BOUNDS.minY, Math.min(BOUNDS.maxY, y)),
+      };
+      playSFX("click");
+      spawnParticles(x, y, "#f5d77f", 6);
+    },
+    { passive: false }
+  );
+
+  canvas.addEventListener(
+    "touchmove",
+    (event) => {
+      if (event.touches.length === 0) return;
+      event.preventDefault();
+      const { x, y } = getCanvasCoords(event.touches[0].clientX, event.touches[0].clientY);
+      if (state.input.draggingRotor) {
+        const a = state.input.draggingRotor;
+        const hub = getRotorHub(a);
+        a.angle = Math.atan2(y - hub.y, x - hub.x);
+        a.boost = 2.0;
+      } else if (state.phase === "playing") {
+        state.player.target = {
+          x: Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, x)),
+          y: Math.max(BOUNDS.minY, Math.min(BOUNDS.maxY, y)),
+        };
+      }
+    },
+    { passive: false }
+  );
+
+  canvas.addEventListener("touchend", () => {
+    state.input.draggingRotor = null;
+  });
+
   canvas.addEventListener("mouseleave", () => {
     state.input.mouse.inside = false;
     state.input.hoveredRotor = null;

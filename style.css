@@ -112,6 +112,38 @@ body {
   border-radius: 6px;
   background: #161f2c;
   outline: none;
+  touch-action: none;
+}
+
+@media (max-width: 700px) {
+  body {
+    padding: 8px;
+  }
+
+  .hud {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+    gap: 8px;
+  }
+
+  .hud-group {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .btn {
+    padding: 6px 10px;
+    font-size: 0.8rem;
+  }
+
+  .instructions {
+    gap: 10px;
+    font-size: 0.78rem;
+    padding: 6px 10px;
+  }
 }
 
 .instructions {

@@ -88,6 +88,7 @@
       { x: CANVAS_WIDTH - 155, y: 368, dir: -1, angle: 0.8, omega: 1.8, boost: 0 },
     ],
     windVector: { vx: 0, vy: 0, speed: 0, angle: 0 },
+    windBalance: { diff: 0, balanced: false, progress: 0, equalized: false },
     input: {
       keys: new Set(),
       mouse: { x: 0, y: 0, inside: false },
@@ -155,6 +156,7 @@
     state.seals = def.seals.map((s) => ({ ...s, collected: false, r: 13 }));
     state.hazards = def.hazards.map((h) => ({ ...h }));
     state.particles = [];
+    state.windBalance = { diff: 0, balanced: false, progress: 0, equalized: false };
     updateHUD();
   }
 
@@ -1070,6 +1072,27 @@
 
     if (state.phase !== "playing") return;
 
+    // Puzzle logic: equalize wind-speed readings across West and East towers
+    const leftSpeed = Math.abs(state.anemometers[0].omega);
+    const rightSpeed = Math.abs(state.anemometers[1].omega);
+    const diff = Math.abs(leftSpeed - rightSpeed);
+    const isBalanced = diff <= 0.6 && leftSpeed >= 1.2 && rightSpeed >= 1.2;
+
+    state.windBalance.diff = diff;
+    state.windBalance.balanced = isBalanced;
+
+    if (isBalanced) {
+      state.windBalance.progress = Math.min(1, state.windBalance.progress + dt / 1.4);
+      if (state.windBalance.progress >= 1 && !state.windBalance.equalized) {
+        state.windBalance.equalized = true;
+        spawnParticles(128, 250, "#48d6ae", 16);
+        spawnParticles(CANVAS_WIDTH - 128, 250, "#48d6ae", 16);
+        spawnParticles(CANVAS_WIDTH / 2, 238, "#f5d77f", 24);
+      }
+    } else if (!state.windBalance.equalized) {
+      state.windBalance.progress = Math.max(0, state.windBalance.progress - dt * 0.6);
+    }
+
     // Timer
     state.timeLeft -= dt;
     if (state.timeLeft <= 0) {
@@ -1180,6 +1203,41 @@
     drawWindGauge(128, 250, 18, leftSpeed, 8, "WEST");
     drawWindGauge(CANVAS_WIDTH - 128, 250, 18, rightSpeed, 8, "EAST");
     drawWindGauge(CANVAS_WIDTH / 2, 238, 21, state.windVector.speed, 16, "WIND");
+
+    // Wind equalization harmony bar below the central gauge
+    const barW = 92;
+    const barH = 7;
+    const barX = CANVAS_WIDTH / 2 - barW / 2;
+    const barY = 282;
+    ctx.fillStyle = "rgba(10, 22, 24, 0.85)";
+    ctx.strokeStyle = state.windBalance.equalized ? "#f5d77f" : "#d9b45b";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    if (state.windBalance.progress > 0) {
+      ctx.fillStyle = state.windBalance.equalized ? "#f5d77f" : "#48d6ae";
+      ctx.beginPath();
+      ctx.roundRect(barX + 1, barY + 1, (barW - 2) * state.windBalance.progress, barH - 2, 3);
+      ctx.fill();
+    }
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "600 9px system-ui, -apple-system, sans-serif";
+    ctx.fillStyle = state.windBalance.equalized
+      ? "#f5d77f"
+      : state.windBalance.balanced
+        ? "#7ef7d4"
+        : "#cbd4ce";
+    const statusText = state.windBalance.equalized
+      ? "HARMONIZED"
+      : state.windBalance.balanced
+        ? "BALANCING..."
+        : `DIFF ${state.windBalance.diff.toFixed(1)}`;
+    ctx.fillText(statusText, CANVAS_WIDTH / 2, barY + 16);
 
     drawStonePlatform();
 

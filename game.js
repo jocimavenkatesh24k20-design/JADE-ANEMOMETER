@@ -25,9 +25,96 @@
     time: document.getElementById("hud-time"),
     lvl1Btn: document.getElementById("btn-lvl1"),
     lvl2Btn: document.getElementById("btn-lvl2"),
+    soundBtn: document.getElementById("btn-sound"),
     pauseBtn: document.getElementById("btn-pause"),
     restartBtn: document.getElementById("btn-restart"),
   };
+
+  // ---------- Web Audio API (SFX + Ambient Pentatonic BGM) ----------
+  const audio = {
+    ctx: null,
+    enabled: true,
+    bgmTimer: null,
+    noteIndex: 0,
+    scale: [261.63, 293.66, 329.63, 392.0, 440.0, 523.25], // C major pentatonic
+  };
+
+  function ensureAudio() {
+    if (!audio.enabled) return null;
+    if (!audio.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audio.ctx = new AC();
+    }
+    if (audio.ctx.state === "suspended") {
+      audio.ctx.resume().catch(() => {});
+    }
+    startBGM();
+    return audio.ctx;
+  }
+
+  function playTone(freq, duration = 0.22, type = "sine", volume = 0.08, delay = 0) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime + delay;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(volume, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  function playSFX(kind) {
+    if (!audio.enabled) return;
+    if (kind === "seal") {
+      playTone(523.25, 0.22, "triangle", 0.09, 0);
+      playTone(659.25, 0.3, "sine", 0.07, 0.07);
+    } else if (kind === "harmonize") {
+      playTone(392.0, 0.45, "sine", 0.08, 0);
+      playTone(523.25, 0.45, "sine", 0.07, 0.08);
+      playTone(659.25, 0.6, "triangle", 0.07, 0.16);
+    } else if (kind === "win") {
+      [523.25, 587.33, 659.25, 783.99].forEach((f, i) =>
+        playTone(f, 0.38, "triangle", 0.09, i * 0.1)
+      );
+    } else if (kind === "lose") {
+      playTone(196.0, 0.35, "sawtooth", 0.06, 0);
+      playTone(146.83, 0.45, "triangle", 0.07, 0.12);
+    } else if (kind === "crack") {
+      playTone(110, 0.2, "square", 0.05, 0);
+    } else if (kind === "click") {
+      playTone(440, 0.08, "sine", 0.04, 0);
+    }
+  }
+
+  function startBGM() {
+    if (audio.bgmTimer || !audio.enabled) return;
+    audio.bgmTimer = setInterval(() => {
+      if (!audio.enabled || state.phase === "paused") return;
+      const pattern = [0, 2, 3, 4, 2, 5, 3, 1];
+      const freq = audio.scale[pattern[audio.noteIndex % pattern.length]];
+      audio.noteIndex++;
+      playTone(freq * 0.5, 1.1, "sine", 0.025, 0);
+    }, 950);
+  }
+
+  function toggleSound() {
+    audio.enabled = !audio.enabled;
+    if (hud.soundBtn) hud.soundBtn.textContent = audio.enabled ? "Sound: On (M)" : "Sound: Off (M)";
+    if (!audio.enabled && audio.bgmTimer) {
+      clearInterval(audio.bgmTimer);
+      audio.bgmTimer = null;
+    } else if (audio.enabled) {
+      ensureAudio();
+      playSFX("click");
+    }
+  }
 
   // Scale internal buffer for crisp rendering on HiDPI displays
   function setupCanvas() {
@@ -1352,6 +1439,7 @@
       state.windBalance.progress = Math.min(1, state.windBalance.progress + dt / 1.4);
       if (state.windBalance.progress >= 1 && !state.windBalance.equalized) {
         state.windBalance.equalized = true;
+        playSFX("harmonize");
         spawnParticles(128, 250, "#48d6ae", 16);
         spawnParticles(CANVAS_WIDTH - 128, 250, "#48d6ae", 16);
         spawnParticles(CANVAS_WIDTH / 2, 238, "#f5d77f", 24);
@@ -1463,6 +1551,7 @@
         cw.state = "broken";
         cw.timer = 1.6;
         state.shakeTime = 0.22;
+        playSFX("crack");
         spawnParticles(cw.x, cw.y, "#9aa59f", 18);
         spawnParticles(cw.x, cw.y, "#f5d77f", 8);
       }
@@ -1508,6 +1597,7 @@
       if (s.collected) continue;
       if (Math.hypot(p.x - s.x, p.y - s.y) < p.r + s.r) {
         s.collected = true;
+        playSFX("seal");
         spawnParticles(s.x, s.y, "#48d6ae", 16);
       } else {
         remaining++;
@@ -1515,6 +1605,7 @@
     }
 
     if (remaining === 0) {
+      playSFX("win");
       if (state.levelIndex < LEVELS.length - 1) {
         state.unlockedLevel = Math.max(state.unlockedLevel, state.levelIndex + 2);
         state.phase = "level-clear";
@@ -1693,6 +1784,8 @@
     if (key === "r") {
       restartGame();
       if (hud.pauseBtn) hud.pauseBtn.textContent = "Pause (P)";
+    } else if (key === "m") {
+      toggleSound();
     } else if (key === "p" || key === "escape") {
       togglePause();
     } else if (key === " " || key === "enter") {
@@ -1747,6 +1840,8 @@
       x: Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, x)),
       y: Math.max(BOUNDS.minY, Math.min(BOUNDS.maxY, y)),
     };
+    playSFX("click");
+    spawnParticles(x, y, "#f5d77f", 6);
   });
 
   window.addEventListener("mouseup", () => {
@@ -1789,6 +1884,13 @@
       if (state.unlockedLevel < 2) return;
       loadLevel(1);
       if (hud.pauseBtn) hud.pauseBtn.textContent = "Pause (P)";
+      canvas.focus();
+    });
+  }
+
+  if (hud.soundBtn) {
+    hud.soundBtn.addEventListener("click", () => {
+      toggleSound();
       canvas.focus();
     });
   }

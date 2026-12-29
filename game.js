@@ -89,6 +89,17 @@
     ],
     windVector: { vx: 0, vy: 0, speed: 0, angle: 0 },
     windBalance: { diff: 0, balanced: false, progress: 0, equalized: false },
+    gust: { timer: 2.5, active: false, strength: 0, dir: 1 },
+    leaves: Array.from({ length: 10 }, (_, i) => ({
+      x: 130 + ((i * 61) % 540),
+      y: 330 + ((i * 37) % 108),
+      vx: 0,
+      vy: 0,
+      angle: i * 0.8,
+      spin: 0,
+      size: 5 + (i % 3) * 1.5,
+      color: i % 2 === 0 ? "#48d6ae" : "#f5d77f",
+    })),
     input: {
       keys: new Set(),
       mouse: { x: 0, y: 0, inside: false },
@@ -1101,6 +1112,42 @@
       a.angle += a.omega * dt;
     }
 
+    // Periodic wind gusts pushing lightweight leaves & gently nudging the player
+    state.gust.timer -= dt;
+    if (state.gust.timer <= 0) {
+      if (state.gust.active) {
+        state.gust.active = false;
+        state.gust.timer = 4.3;
+      } else {
+        state.gust.active = true;
+        state.gust.dir = wind.vx >= 0 ? 1 : -1;
+        state.gust.timer = 2.2;
+      }
+    }
+    const targetGust = state.gust.active ? 1 : 0;
+    state.gust.strength += (targetGust - state.gust.strength) * Math.min(1, dt * 3.5);
+
+    const gustPushX = state.gust.dir * state.gust.strength * 95;
+    for (const leaf of state.leaves) {
+      if (state.gust.strength > 0.05) {
+        leaf.vx += gustPushX * dt * 1.4;
+        leaf.vy += Math.sin(state.animTime * 4 + leaf.x * 0.03) * 24 * state.gust.strength * dt;
+        leaf.spin += state.gust.dir * state.gust.strength * 4.5 * dt;
+      }
+      // Friction / settling
+      leaf.vx *= Math.pow(0.22, dt);
+      leaf.vy *= Math.pow(0.22, dt);
+      leaf.spin *= Math.pow(0.3, dt);
+      leaf.x += leaf.vx * dt;
+      leaf.y += leaf.vy * dt;
+      leaf.angle += leaf.spin * dt;
+
+      // Wrap leaves gently across the terrace deck
+      if (leaf.x > CANVAS_WIDTH - 45) leaf.x = 55;
+      if (leaf.x < 45) leaf.x = CANVAS_WIDTH - 55;
+      leaf.y = Math.max(322, Math.min(458, leaf.y));
+    }
+
     if (state.phase !== "playing") return;
 
     // Puzzle logic: equalize wind-speed readings across West and East towers
@@ -1163,6 +1210,9 @@
     }
 
     // Clamp to perspective stone terrace & collide solidly with jade pedestals
+    if (state.gust.strength > 0.05) {
+      p.x += state.gust.dir * state.gust.strength * 42 * dt;
+    }
     resolvePedestalCollisions(p);
     clampToTerrace(p);
 
@@ -1277,6 +1327,20 @@
     }
 
     drawSeals();
+    // Lightweight jade & gold leaves pushed by periodic wind gusts
+    for (const leaf of state.leaves) {
+      ctx.save();
+      ctx.translate(leaf.x, leaf.y);
+      ctx.rotate(leaf.angle);
+      ctx.fillStyle = leaf.color;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, leaf.size, leaf.size * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+
     drawHazards();
     drawPlayer();
     drawParticles();

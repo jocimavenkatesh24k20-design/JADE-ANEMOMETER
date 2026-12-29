@@ -81,8 +81,11 @@
     player: {
       x: 400,
       y: 425,
+      vx: 0,
+      vy: 0,
       r: 14,
-      speed: 225,
+      speed: 235,
+      accel: 1250,
       target: null, // optional mouse click-to-move target
       trail: [],
     },
@@ -179,6 +182,8 @@
     state.shakeTime = 0;
     state.player.x = def.playerStart.x;
     state.player.y = def.playerStart.y;
+    state.player.vx = 0;
+    state.player.vy = 0;
     state.player.target = null;
     state.player.trail = [];
     state.seals = def.seals.map((s) => ({ ...s, collected: false, r: 13 }));
@@ -1375,23 +1380,55 @@
     if (keys.has("arrowdown") || keys.has("s")) dy += 1;
 
     const p = state.player;
+    let desiredX = 0;
+    let desiredY = 0;
+
     if (dx !== 0 || dy !== 0) {
       p.target = null;
       const len = Math.hypot(dx, dy);
-      p.x += (dx / len) * p.speed * dt;
-      p.y += (dy / len) * p.speed * dt;
+      desiredX = (dx / len) * p.speed;
+      desiredY = (dy / len) * p.speed;
     } else if (p.target) {
       const tx = p.target.x - p.x;
       const ty = p.target.y - p.y;
       const dist = Math.hypot(tx, ty);
-      if (dist > 4) {
-        const step = Math.min(dist, p.speed * dt);
-        p.x += (tx / dist) * step;
-        p.y += (ty / dist) * step;
+      if (dist > 6) {
+        const approach = Math.min(1, dist / 28);
+        desiredX = (tx / dist) * p.speed * approach;
+        desiredY = (ty / dist) * p.speed * approach;
       } else {
         p.target = null;
       }
     }
+
+    // Smooth acceleration & damping physics
+    const blend = Math.min(1, dt * 11);
+    p.vx += (desiredX - p.vx) * blend;
+    p.vy += (desiredY - p.vy) * blend;
+
+    if (state.gust.strength > 0.05) {
+      p.vx += state.gust.dir * state.gust.strength * 180 * dt;
+    }
+
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    // Interactive leaf scattering when the player glides through leaves
+    for (const leaf of state.leaves) {
+      const ldx = leaf.x - p.x;
+      const ldy = leaf.y - p.y;
+      const ldist = Math.hypot(ldx, ldy);
+      if (ldist > 0.1 && ldist < p.r + 22) {
+        const push = (1 - ldist / (p.r + 22)) * 240;
+        leaf.vx += ((ldx / ldist) * push + p.vx * 0.25) * dt;
+        leaf.vy += ((ldy / ldist) * push + p.vy * 0.25) * dt;
+        leaf.spin += ((ldx >= 0 ? 1 : -1) * 5) * dt;
+      }
+    }
+
+    // Clamp to perspective stone terrace & collide solidly with jade pedestals
+    resolvePedestalCollisions(p);
+    clampToTerrace(p);
 
     // Update cracking stone counterweight hazard
     const cw = state.counterweight;
@@ -1411,7 +1448,6 @@
     } else if (cw.state === "falling") {
       cw.vy += 680 * dt;
       cw.y += cw.vy * dt;
-      // Check hit against player while falling
       if (
         Math.abs(p.x - cw.x) < cw.w * 0.5 + p.r - 4 &&
         Math.abs(p.y - cw.y) < cw.h * 0.5 + p.r - 4
@@ -1441,13 +1477,6 @@
         cw.timer = 2.4;
       }
     }
-
-    // Clamp to perspective stone terrace & collide solidly with jade pedestals
-    if (state.gust.strength > 0.05) {
-      p.x += state.gust.dir * state.gust.strength * 42 * dt;
-    }
-    resolvePedestalCollisions(p);
-    clampToTerrace(p);
 
     // Update trail
     p.trail.push({ x: p.x, y: p.y });

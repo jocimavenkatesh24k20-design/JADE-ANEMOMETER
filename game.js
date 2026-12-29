@@ -111,6 +111,18 @@
     { x: 670, y: 112, w: 110, h: 18, speed: 7 },
   ];
 
+  // Animated terrace wind streams (driven by rotor angles & speed)
+  const windStreams = Array.from({ length: 14 }, (_, i) => ({
+    x: (i * 68) % CANVAS_WIDTH,
+    y: 150 + ((i * 53) % 285),
+    len: 48 + (i % 4) * 22,
+    amp: 4 + (i % 3) * 3,
+    speed: 65 + (i % 5) * 18,
+    phase: i * 1.1,
+    alpha: 0.14 + (i % 3) * 0.06,
+    jade: i % 3 !== 0,
+  }));
+
   function spawnParticles(x, y, color, count = 14) {
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
@@ -598,6 +610,9 @@
       ctx.stroke();
     }
 
+    // Directional wind-wing effects around the spinning hub
+    drawDirectionalWings(hubX, hubY, angle, omega);
+
     // Highlight ring when hovered or dragged for manual angle adjustment
     if (isActive) {
       ctx.strokeStyle = state.input.draggingRotor === a ? "#f5d77f" : "rgba(245, 215, 127, 0.7)";
@@ -765,6 +780,65 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawWindStreams() {
+    const avgOmega =
+      state.anemometers.reduce((sum, a) => sum + a.omega, 0) / state.anemometers.length;
+    const avgAngle = state.anemometers[0] ? state.anemometers[0].angle : 0;
+    const tilt = Math.sin(avgAngle) * 0.18;
+    const dir = avgOmega >= 0 ? 1 : -1;
+
+    ctx.save();
+    for (const s of windStreams) {
+      const wave = Math.sin(state.animTime * 3 + s.phase) * s.amp;
+      const x1 = s.x;
+      const y1 = s.y;
+      const x2 = s.x + s.len * dir;
+      const y2 = s.y + tilt * s.len;
+
+      const grad = ctx.createLinearGradient(x1, y1, x2, y2);
+      const base = s.jade ? "120, 245, 205" : "245, 220, 145";
+      grad.addColorStop(0, `rgba(${base}, 0)`);
+      grad.addColorStop(0.5, `rgba(${base}, ${s.alpha})`);
+      grad.addColorStop(1, `rgba(${base}, 0)`);
+
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = s.jade ? 1.8 : 1.3;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo((x1 + x2) / 2, (y1 + y2) / 2 + wave, x2, y2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawDirectionalWings(hubX, hubY, angle, omega) {
+    const speedRatio = Math.min(1, Math.max(0.12, Math.abs(omega) / 7));
+    const wingLen = 28 + speedRatio * 20;
+    const dir = omega >= 0 ? 1 : -1;
+
+    ctx.save();
+    ctx.translate(hubX, hubY);
+    ctx.rotate(angle);
+
+    for (let i = 0; i < 2; i++) {
+      ctx.save();
+      ctx.rotate(i * Math.PI);
+      const grad = ctx.createLinearGradient(0, 0, wingLen, 0);
+      grad.addColorStop(0, `rgba(110, 250, 205, ${0.42 * speedRatio})`);
+      grad.addColorStop(1, "rgba(110, 250, 205, 0)");
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, -3);
+      ctx.quadraticCurveTo(wingLen * 0.55, -14 * dir, wingLen, -2 * dir);
+      ctx.quadraticCurveTo(wingLen * 0.5, 4 * dir, 0, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   function drawMotes() {
     for (const m of motes) {
       const alpha = 0.25 + Math.sin(state.animTime * 2 + m.phase) * 0.2;
@@ -819,11 +893,27 @@
 
     if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
 
-    // Ambient clouds & motes always animate
+    // Ambient clouds, wind streams & motes always animate
     for (const c of clouds) {
       c.x += c.speed * dt;
       if (c.x > CANVAS_WIDTH + 40) c.x = -c.w - 40;
     }
+
+    const windBoost =
+      1 +
+      Math.min(
+        2.2,
+        state.anemometers.reduce((sum, a) => sum + Math.abs(a.omega), 0) / 8
+      );
+    const windDir =
+      state.anemometers.reduce((sum, a) => sum + a.omega, 0) >= 0 ? 1 : -1;
+
+    for (const s of windStreams) {
+      s.x += s.speed * windBoost * windDir * dt;
+      if (windDir > 0 && s.x > CANVAS_WIDTH + s.len) s.x = -s.len;
+      if (windDir < 0 && s.x < -s.len) s.x = CANVAS_WIDTH + s.len;
+    }
+
     for (const m of motes) {
       m.y -= m.speed * dt;
       m.x += Math.sin(state.animTime + m.phase) * 6 * dt;
@@ -983,6 +1073,7 @@
     }
 
     drawSkyAndMountains();
+    drawWindStreams();
     drawCenterPavilion();
     drawTower(128, 304, 0.92);
     drawTower(CANVAS_WIDTH - 128, 304, 0.92);

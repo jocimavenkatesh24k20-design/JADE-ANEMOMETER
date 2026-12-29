@@ -233,6 +233,35 @@
 
   // ---------- Scene Drawing Helpers ----------
 
+  function drawRotatingSpotlight() {
+    if (state.levelIndex !== 1) return;
+    const originX = CANVAS_WIDTH / 2;
+    const originY = 175;
+    const sweepAngle = Math.PI * 0.5 + Math.sin(state.animTime * 0.9) * 0.68;
+    const spread = 0.2;
+    const length = 340;
+
+    const x1 = originX + Math.cos(sweepAngle - spread) * length;
+    const y1 = originY + Math.sin(sweepAngle - spread) * length;
+    const x2 = originX + Math.cos(sweepAngle + spread) * length;
+    const y2 = originY + Math.sin(sweepAngle + spread) * length;
+
+    const grad = ctx.createRadialGradient(originX, originY, 10, originX, originY, length);
+    grad.addColorStop(0, "rgba(255, 238, 165, 0.34)");
+    grad.addColorStop(0.55, "rgba(120, 240, 200, 0.14)");
+    grad.addColorStop(1, "rgba(120, 240, 200, 0)");
+
+    ctx.save();
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(originX, originY);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawSkyAndMountains() {
     const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
     sky.addColorStop(0, "#10232b");
@@ -1447,6 +1476,11 @@
 
     drawSkyAndMountains();
     drawWindStreams();
+    // Level 2 adds extra flanking towers & a sweeping rotating spotlight
+    if (state.levelIndex === 1) {
+      drawTower(255, 292, 0.62);
+      drawTower(CANVAS_WIDTH - 255, 292, 0.62);
+    }
     drawCenterPavilion();
     drawTower(128, 304, 0.92);
     drawTower(CANVAS_WIDTH - 128, 304, 0.92);
@@ -1516,6 +1550,7 @@
 
     drawHazards();
     drawCounterweight();
+    drawRotatingSpotlight();
     drawPlayer();
     drawParticles();
     drawMotes();

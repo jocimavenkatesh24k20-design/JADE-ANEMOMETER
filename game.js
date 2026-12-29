@@ -82,6 +82,10 @@
     seals: [],
     hazards: [],
     particles: [],
+    anemometers: [
+      { x: 155, y: 368, dir: 1, angle: 0, omega: 1.8, boost: 0 },
+      { x: CANVAS_WIDTH - 155, y: 368, dir: -1, angle: 0.8, omega: 1.8, boost: 0 },
+    ],
     input: {
       keys: new Set(),
       mouse: { x: 0, y: 0, inside: false },
@@ -505,46 +509,112 @@
     }
   }
 
-  function drawJadeAnemometer(x, y, spinSpeed) {
-    ctx.fillStyle = "#6c7873";
-    ctx.fillRect(x - 16, y - 10, 32, 10);
-    ctx.fillStyle = "#95a19b";
-    ctx.fillRect(x - 12, y - 28, 24, 18);
+  function drawJadeAnemometer(a) {
+    const { x, y, angle, omega } = a;
+    const speedRatio = Math.min(1, Math.max(0, (Math.abs(omega) - 1.5) / 6.5));
+
+    // Stepped carved stone base
+    ctx.fillStyle = "#5c6863";
+    ctx.fillRect(x - 22, y - 8, 44, 8);
+    ctx.fillStyle = "#8a9690";
+    ctx.fillRect(x - 16, y - 18, 32, 10);
     ctx.fillStyle = "#d9b45b";
-    ctx.fillRect(x - 14, y - 31, 28, 4);
+    ctx.fillRect(x - 18, y - 21, 36, 3);
 
-    const cy = y - 50;
-    const angle = state.animTime * spinSpeed;
+    // Upright carved jade tablet (stele)
+    const tabW = 24;
+    const tabH = 54;
+    const tabX = x - tabW / 2;
+    const tabY = y - 21 - tabH;
 
-    const glow = ctx.createRadialGradient(x, cy, 4, x, cy, 24);
-    glow.addColorStop(0, "rgba(100, 245, 200, 0.55)");
+    const tabGrad = ctx.createLinearGradient(tabX, tabY, tabX + tabW, tabY + tabH);
+    tabGrad.addColorStop(0, "#1c6b5d");
+    tabGrad.addColorStop(0.5, "#2ea88d");
+    tabGrad.addColorStop(1, "#144d43");
+    ctx.fillStyle = tabGrad;
+    ctx.strokeStyle = "#d9b45b";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(tabX, tabY, tabW, tabH, [10, 10, 2, 2]);
+    ctx.fill();
+    ctx.stroke();
+
+    // Etched glowing wind runes on the jade tablet
+    ctx.strokeStyle = `rgba(165, 255, 225, ${0.35 + speedRatio * 0.6})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x - 6, tabY + 34);
+    ctx.quadraticCurveTo(x, tabY + 30, x + 6, tabY + 34);
+    ctx.moveTo(x - 5, tabY + 41);
+    ctx.quadraticCurveTo(x, tabY + 38, x + 5, tabY + 41);
+    ctx.moveTo(x - 4, tabY + 47);
+    ctx.lineTo(x + 4, tabY + 47);
+    ctx.stroke();
+
+    // Brass rotor spindle rising from tablet crown
+    const hubX = x;
+    const hubY = tabY - 12;
+    ctx.strokeStyle = "#e6c66a";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x, tabY + 2);
+    ctx.lineTo(hubX, hubY);
+    ctx.stroke();
+
+    // Glow halo scaled by functional rotor speed
+    const glowR = 24 + speedRatio * 14;
+    const glow = ctx.createRadialGradient(hubX, hubY, 3, hubX, hubY, glowR);
+    glow.addColorStop(0, `rgba(110, 250, 205, ${0.42 + speedRatio * 0.38})`);
     glow.addColorStop(1, "rgba(40, 180, 140, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(x, cy, 24, 0, Math.PI * 2);
+    ctx.arc(hubX, hubY, glowR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Spinning anemometer cups/vanes
+    // Subtle wind streamlines when rotor spins fast
+    if (speedRatio > 0.25) {
+      ctx.strokeStyle = `rgba(150, 255, 220, ${speedRatio * 0.45})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(hubX, hubY, 24, angle, angle + 1.1);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(hubX, hubY, 24, angle + Math.PI, angle + Math.PI + 1.1);
+      ctx.stroke();
+    }
+
+    // Functional 4-cup jade rotor assembly
     ctx.save();
-    ctx.translate(x, cy);
+    ctx.translate(hubX, hubY);
     ctx.rotate(angle);
-    ctx.strokeStyle = "#d9b45b";
-    ctx.lineWidth = 2;
     for (let i = 0; i < 4; i++) {
       ctx.rotate(Math.PI / 2);
+      ctx.strokeStyle = "#d9b45b";
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(15, 0);
+      ctx.lineTo(17, 0);
       ctx.stroke();
+
+      // Anemometer jade cup
       ctx.fillStyle = "#48d6ae";
+      ctx.strokeStyle = "#e8f7f0";
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(15, 0, 4, 0, Math.PI * 2);
+      ctx.arc(17, 0, 4.8, -Math.PI * 0.65, Math.PI * 0.65);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
     }
-    ctx.fillStyle = "#e8f7f0";
+
+    // Central brass hub cap
+    ctx.fillStyle = "#f5d77f";
+    ctx.strokeStyle = "#6e5116";
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+    ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -743,6 +813,33 @@
       if (pt.life <= 0) state.particles.splice(i, 1);
     }
 
+    // Update jade-tablet anemometer functional rotors (even on win/clear)
+    const collectedCount = state.seals.filter((s) => s.collected).length;
+    for (const a of state.anemometers) {
+      const distToPlayer = Math.hypot(state.player.x - a.x, state.player.y - a.y);
+      if (state.phase === "playing" && distToPlayer < 95) {
+        a.boost = Math.min(4.2, a.boost + dt * 5.0);
+        if (Math.random() < dt * 8) {
+          state.particles.push({
+            x: a.x + (Math.random() - 0.5) * 20,
+            y: a.y - 84,
+            vx: a.dir * (25 + Math.random() * 35),
+            vy: -15 - Math.random() * 20,
+            r: 2,
+            life: 0.35,
+            maxLife: 0.35,
+            color: "#7ef7d4",
+          });
+        }
+      } else {
+        a.boost = Math.max(0, a.boost - dt * 1.8);
+      }
+
+      const targetOmega = a.dir * (1.8 + collectedCount * 1.15 + a.boost);
+      a.omega += (targetOmega - a.omega) * Math.min(1, dt * 4);
+      a.angle += a.omega * dt;
+    }
+
     if (state.phase !== "playing") return;
 
     // Timer
@@ -849,10 +946,9 @@
     drawTower(CANVAS_WIDTH - 128, 304, 0.92);
     drawStonePlatform();
 
-    const collectedCount = state.seals.filter((s) => s.collected).length;
-    const anemometerSpeed = 2.0 + collectedCount * 1.4;
-    drawJadeAnemometer(155, 368, anemometerSpeed);
-    drawJadeAnemometer(CANVAS_WIDTH - 155, 368, -anemometerSpeed);
+    for (const a of state.anemometers) {
+      drawJadeAnemometer(a);
+    }
 
     drawSeals();
     drawHazards();

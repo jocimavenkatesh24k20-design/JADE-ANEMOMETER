@@ -1233,6 +1233,62 @@
     }
   }
 
+  function drawImperialAtmosphere() {
+    // Soft warm lantern light pools reflected on the stone terrace
+    const pools = [
+      { x: 128, y: 312, r: 95, color: "rgba(255, 198, 108, 0.08)" },
+      { x: CANVAS_WIDTH - 128, y: 312, r: 95, color: "rgba(255, 198, 108, 0.08)" },
+      { x: CANVAS_WIDTH / 2, y: 310, r: 120, color: "rgba(95, 240, 195, 0.09)" },
+    ];
+    for (const p of pools) {
+      const g = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, p.r);
+      g.addColorStop(0, p.color);
+      g.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle edge vignette for depth & jade-gold contrast
+    const vig = ctx.createRadialGradient(
+      CANVAS_WIDTH / 2,
+      CANVAS_HEIGHT / 2,
+      190,
+      CANVAS_WIDTH / 2,
+      CANVAS_HEIGHT / 2,
+      490
+    );
+    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vig.addColorStop(1, "rgba(6, 16, 18, 0.36)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    // Ornate golden corner filigree brackets
+    const m = 8;
+    const len = 26;
+    ctx.strokeStyle = "rgba(232, 200, 111, 0.72)";
+    ctx.lineWidth = 2.2;
+    const corners = [
+      [m, m, 1, 1],
+      [CANVAS_WIDTH - m, m, -1, 1],
+      [m, CANVAS_HEIGHT - m, 1, -1],
+      [CANVAS_WIDTH - m, CANVAS_HEIGHT - m, -1, -1],
+    ];
+    for (const [cx, cy, dx, dy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(cx + dx * len, cy);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx, cy + dy * len);
+      ctx.stroke();
+
+      ctx.fillStyle = "#48d6ae";
+      ctx.beginPath();
+      ctx.arc(cx + dx * 6, cy + dy * 6, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   function drawOverlay() {
     if (state.phase === "playing") return;
 
@@ -1706,6 +1762,7 @@
     drawPlayer();
     drawParticles();
     drawMotes();
+    drawImperialAtmosphere();
 
     // Level 1 guided instruction banner
     if (state.phase === "playing" && state.levelIndex === 0) {

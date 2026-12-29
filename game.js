@@ -797,6 +797,90 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawWindGauge(x, y, radius, speed, maxSpeed, label) {
+    const ratio = Math.min(1, Math.max(0, speed / maxSpeed));
+    const startAngle = Math.PI * 0.75;
+    const endAngle = Math.PI * 2.25;
+    const needleAngle = startAngle + ratio * (endAngle - startAngle);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Subtle mounting halo
+    const glow = ctx.createRadialGradient(0, 0, radius * 0.4, 0, 0, radius + 8);
+    glow.addColorStop(0, "rgba(72, 214, 174, 0.25)");
+    glow.addColorStop(1, "rgba(72, 214, 174, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius + 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Brass bezel & dark jade dial face
+    ctx.fillStyle = "#102826";
+    ctx.strokeStyle = "#d9b45b";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Colored speed arc zones (jade -> gold -> crimson)
+    const arcR = radius - 4.5;
+    const span = endAngle - startAngle;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#48d6ae";
+    ctx.beginPath();
+    ctx.arc(0, 0, arcR, startAngle, startAngle + span * 0.5);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#f5d77f";
+    ctx.beginPath();
+    ctx.arc(0, 0, arcR, startAngle + span * 0.5, startAngle + span * 0.8);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#ff6b61";
+    ctx.beginPath();
+    ctx.arc(0, 0, arcR, startAngle + span * 0.8, endAngle);
+    ctx.stroke();
+
+    // Dial needle
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(needleAngle) * (radius - 6), Math.sin(needleAngle) * (radius - 6));
+    ctx.stroke();
+
+    // Pivot cap
+    ctx.fillStyle = "#f5d77f";
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp numeric readout plaque
+    ctx.fillStyle = "rgba(10, 22, 24, 0.85)";
+    ctx.strokeStyle = "#d9b45b";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(-22, radius + 3, 44, 15, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#e6edf5";
+    ctx.font = "600 9.5px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`${speed.toFixed(1)}`, 0, radius + 10.5);
+
+    if (label) {
+      ctx.fillStyle = "#d9b45b";
+      ctx.font = "600 8.5px system-ui, -apple-system, sans-serif";
+      ctx.fillText(label, 0, -radius - 7);
+    }
+
+    ctx.restore();
+  }
+
   function drawWindStreams() {
     const avgOmega =
       state.anemometers.reduce((sum, a) => sum + a.omega, 0) / state.anemometers.length;
@@ -1089,6 +1173,14 @@
     drawCenterPavilion();
     drawTower(128, 304, 0.92);
     drawTower(CANVAS_WIDTH - 128, 304, 0.92);
+
+    // Functional wind-speed gauges mounted on every tower & central pavilion
+    const leftSpeed = Math.abs(state.anemometers[0].omega);
+    const rightSpeed = Math.abs(state.anemometers[1].omega);
+    drawWindGauge(128, 250, 18, leftSpeed, 8, "WEST");
+    drawWindGauge(CANVAS_WIDTH - 128, 250, 18, rightSpeed, 8, "EAST");
+    drawWindGauge(CANVAS_WIDTH / 2, 238, 21, state.windVector.speed, 16, "WIND");
+
     drawStonePlatform();
 
     for (const a of state.anemometers) {

@@ -20,6 +20,8 @@
     level: document.getElementById("hud-level"),
     seals: document.getElementById("hud-keys"),
     wind: document.getElementById("hud-wind"),
+    angles: document.getElementById("hud-angles"),
+    progress: document.getElementById("hud-progress"),
     time: document.getElementById("hud-time"),
     restartBtn: document.getElementById("btn-restart"),
   };
@@ -223,11 +225,23 @@
     return state.windVector;
   }
 
+  function formatDeg(rad) {
+    const deg = Math.round(((rad * 180) / Math.PI) % 360);
+    return `${deg < 0 ? deg + 360 : deg}°`;
+  }
+
   function updateHUD() {
     const collected = state.seals.filter((s) => s.collected).length;
     hud.level.textContent = `${state.levelIndex + 1} / ${LEVELS.length}`;
     hud.seals.textContent = `${collected} / ${state.seals.length}`;
     if (hud.wind) hud.wind.textContent = `${state.windVector.speed.toFixed(1)} m/s`;
+    if (hud.angles && state.anemometers.length >= 2) {
+      hud.angles.textContent = `${formatDeg(state.anemometers[0].angle)} / ${formatDeg(state.anemometers[1].angle)}`;
+    }
+    if (hud.progress) {
+      const pct = Math.round(state.windBalance.progress * 100);
+      hud.progress.textContent = state.windBalance.equalized ? "100% ✓" : `${pct}%`;
+    }
     hud.time.textContent = `${Math.max(0, Math.ceil(state.timeLeft))}s`;
   }
 

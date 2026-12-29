@@ -89,6 +89,8 @@
     input: {
       keys: new Set(),
       mouse: { x: 0, y: 0, inside: false },
+      draggingRotor: null,
+      hoveredRotor: null,
     },
   };
 
@@ -509,9 +511,22 @@
     }
   }
 
+  function getRotorHub(a) {
+    return { x: a.x, y: a.y - 87 };
+  }
+
+  function findRotorAt(x, y, radius = 34) {
+    for (const a of state.anemometers) {
+      const hub = getRotorHub(a);
+      if (Math.hypot(x - hub.x, y - hub.y) <= radius) return a;
+    }
+    return null;
+  }
+
   function drawJadeAnemometer(a) {
     const { x, y, angle, omega } = a;
     const speedRatio = Math.min(1, Math.max(0, (Math.abs(omega) - 1.5) / 6.5));
+    const isActive = state.input.hoveredRotor === a || state.input.draggingRotor === a;
 
     // Stepped carved stone base
     ctx.fillStyle = "#5c6863";
@@ -581,6 +596,17 @@
       ctx.beginPath();
       ctx.arc(hubX, hubY, 24, angle + Math.PI, angle + Math.PI + 1.1);
       ctx.stroke();
+    }
+
+    // Highlight ring when hovered or dragged for manual angle adjustment
+    if (isActive) {
+      ctx.strokeStyle = state.input.draggingRotor === a ? "#f5d77f" : "rgba(245, 215, 127, 0.7)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(hubX, hubY, 28, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
 
     // Functional 4-cup jade rotor assembly
@@ -815,7 +841,23 @@
 
     // Update jade-tablet anemometer functional rotors (even on win/clear)
     const collectedCount = state.seals.filter((s) => s.collected).length;
+    const manualRotate =
+      (state.input.keys.has("e") ? 1 : 0) - (state.input.keys.has("q") ? 1 : 0);
+
     for (const a of state.anemometers) {
+      if (state.input.draggingRotor === a) {
+        // Angle is driven directly by pointer drag
+        continue;
+      }
+
+      if (manualRotate !== 0) {
+        const manualOmega = manualRotate * 5.2;
+        a.omega += (manualOmega - a.omega) * Math.min(1, dt * 10);
+        a.angle += a.omega * dt;
+        a.boost = Math.max(a.boost, 1.4);
+        continue;
+      }
+
       const distToPlayer = Math.hypot(state.player.x - a.x, state.player.y - a.y);
       if (state.phase === "playing" && distToPlayer < 95) {
         a.boost = Math.min(4.2, a.boost + dt * 5.0);
@@ -1003,9 +1045,22 @@
 
   canvas.addEventListener("mousemove", (event) => {
     const rect = canvas.getBoundingClientRect();
-    state.input.mouse.x = ((event.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
-    state.input.mouse.y = ((event.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
+    const mx = ((event.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
+    const my = ((event.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
+    state.input.mouse.x = mx;
+    state.input.mouse.y = my;
     state.input.mouse.inside = true;
+
+    if (state.input.draggingRotor) {
+      const a = state.input.draggingRotor;
+      const hub = getRotorHub(a);
+      a.angle = Math.atan2(my - hub.y, mx - hub.x);
+      a.boost = 2.0;
+      canvas.style.cursor = "grabbing";
+    } else {
+      state.input.hoveredRotor = findRotorAt(mx, my);
+      canvas.style.cursor = state.input.hoveredRotor ? "grab" : "default";
+    }
   });
 
   canvas.addEventListener("mousedown", (event) => {
@@ -1018,14 +1073,46 @@
       return;
     }
 
+    const rotor = findRotorAt(x, y);
+    if (rotor) {
+      state.input.draggingRotor = rotor;
+      const hub = getRotorHub(rotor);
+      rotor.angle = Math.atan2(y - hub.y, x - hub.x);
+      canvas.style.cursor = "grabbing";
+      return;
+    }
+
     state.player.target = {
       x: Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, x)),
       y: Math.max(BOUNDS.minY, Math.min(BOUNDS.maxY, y)),
     };
   });
 
+  window.addEventListener("mouseup", () => {
+    if (state.input.draggingRotor) {
+      state.input.draggingRotor = null;
+      canvas.style.cursor = state.input.hoveredRotor ? "grab" : "default";
+    }
+  });
+
+  canvas.addEventListener(
+    "wheel",
+    (event) => {
+      const rotor = state.input.hoveredRotor;
+      if (!rotor) return;
+      event.preventDefault();
+      const delta = event.deltaY > 0 ? 0.28 : -0.28;
+      rotor.angle += delta;
+      rotor.omega = delta * 14;
+      rotor.boost = Math.min(4.2, rotor.boost + 0.8);
+    },
+    { passive: false }
+  );
+
   canvas.addEventListener("mouseleave", () => {
     state.input.mouse.inside = false;
+    state.input.hoveredRotor = null;
+    if (!state.input.draggingRotor) canvas.style.cursor = "default";
   });
 
   hud.restartBtn.addEventListener("click", () => {

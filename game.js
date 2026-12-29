@@ -23,6 +23,8 @@
     angles: document.getElementById("hud-angles"),
     progress: document.getElementById("hud-progress"),
     time: document.getElementById("hud-time"),
+    lvl1Btn: document.getElementById("btn-lvl1"),
+    lvl2Btn: document.getElementById("btn-lvl2"),
     pauseBtn: document.getElementById("btn-pause"),
     restartBtn: document.getElementById("btn-restart"),
   };
@@ -71,6 +73,7 @@
   const state = {
     phase: "start", // "start" | "playing" | "paused" | "level-clear" | "won" | "lost"
     levelIndex: 0,
+    unlockedLevel: 1, // 1 = only L1 unlocked, 2 = L2 unlocked after clearing L1
     timeLeft: 45,
     animTime: 0,
     lastFrameTime: 0,
@@ -242,6 +245,11 @@
     if (hud.progress) {
       const pct = Math.round(state.windBalance.progress * 100);
       hud.progress.textContent = state.windBalance.equalized ? "100% ✓" : `${pct}%`;
+    }
+    if (hud.lvl2Btn) {
+      const unlocked = state.unlockedLevel >= 2;
+      hud.lvl2Btn.disabled = !unlocked;
+      hud.lvl2Btn.textContent = unlocked ? "L2" : "L2 🔒";
     }
     hud.time.textContent = `${Math.max(0, Math.ceil(state.timeLeft))}s`;
   }
@@ -1479,6 +1487,7 @@
 
     if (remaining === 0) {
       if (state.levelIndex < LEVELS.length - 1) {
+        state.unlockedLevel = Math.max(state.unlockedLevel, state.levelIndex + 2);
         state.phase = "level-clear";
         spawnParticles(p.x, p.y, "#f5d77f", 22);
       } else {
@@ -1737,6 +1746,23 @@
     state.input.hoveredRotor = null;
     if (!state.input.draggingRotor) canvas.style.cursor = "default";
   });
+
+  if (hud.lvl1Btn) {
+    hud.lvl1Btn.addEventListener("click", () => {
+      loadLevel(0);
+      if (hud.pauseBtn) hud.pauseBtn.textContent = "Pause (P)";
+      canvas.focus();
+    });
+  }
+
+  if (hud.lvl2Btn) {
+    hud.lvl2Btn.addEventListener("click", () => {
+      if (state.unlockedLevel < 2) return;
+      loadLevel(1);
+      if (hud.pauseBtn) hud.pauseBtn.textContent = "Pause (P)";
+      canvas.focus();
+    });
+  }
 
   if (hud.pauseBtn) {
     hud.pauseBtn.addEventListener("click", () => {

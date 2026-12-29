@@ -23,6 +23,7 @@
     angles: document.getElementById("hud-angles"),
     progress: document.getElementById("hud-progress"),
     time: document.getElementById("hud-time"),
+    pauseBtn: document.getElementById("btn-pause"),
     restartBtn: document.getElementById("btn-restart"),
   };
 
@@ -68,7 +69,7 @@
 
   // ---------- Core Game State ----------
   const state = {
-    phase: "playing", // "playing" | "level-clear" | "won" | "lost"
+    phase: "start", // "start" | "playing" | "paused" | "level-clear" | "won" | "lost"
     levelIndex: 0,
     timeLeft: 45,
     animTime: 0,
@@ -1145,7 +1146,15 @@
     let subtitle = "";
     let accent = "#48d6ae";
 
-    if (state.phase === "level-clear") {
+    if (state.phase === "start") {
+      title = "Jade Anemometer";
+      subtitle = "Click or press Enter / Space to Start";
+      accent = "#f5d77f";
+    } else if (state.phase === "paused") {
+      title = "Paused";
+      subtitle = "Click or press P / Esc to Resume";
+      accent = "#7dd3fc";
+    } else if (state.phase === "level-clear") {
       title = "Level 1 Clear!";
       subtitle = "Click or press Space for Level 2";
     } else if (state.phase === "won") {
@@ -1614,8 +1623,22 @@
 
   // ---------- Input Handlers ----------
 
+  function togglePause() {
+    if (state.phase === "playing") {
+      state.phase = "paused";
+      if (hud.pauseBtn) hud.pauseBtn.textContent = "Resume (P)";
+    } else if (state.phase === "paused") {
+      state.phase = "playing";
+      if (hud.pauseBtn) hud.pauseBtn.textContent = "Pause (P)";
+    }
+  }
+
   function handleAdvanceOrRestart() {
-    if (state.phase === "level-clear") {
+    if (state.phase === "start") {
+      state.phase = "playing";
+    } else if (state.phase === "paused") {
+      togglePause();
+    } else if (state.phase === "level-clear") {
       loadLevel(state.levelIndex + 1);
     } else if (state.phase === "won" || state.phase === "lost") {
       restartGame();
@@ -1631,7 +1654,10 @@
 
     if (key === "r") {
       restartGame();
-    } else if (key === " ") {
+      if (hud.pauseBtn) hud.pauseBtn.textContent = "Pause (P)";
+    } else if (key === "p" || key === "escape") {
+      togglePause();
+    } else if (key === " " || key === "enter") {
       handleAdvanceOrRestart();
     }
   });
@@ -1712,13 +1738,22 @@
     if (!state.input.draggingRotor) canvas.style.cursor = "default";
   });
 
+  if (hud.pauseBtn) {
+    hud.pauseBtn.addEventListener("click", () => {
+      togglePause();
+      canvas.focus();
+    });
+  }
+
   hud.restartBtn.addEventListener("click", () => {
     restartGame();
+    if (hud.pauseBtn) hud.pauseBtn.textContent = "Pause (P)";
     canvas.focus();
   });
 
-  // Boot
+  // Boot onto the animated Start Screen
   setupCanvas();
   loadLevel(0);
+  state.phase = "start";
   requestAnimationFrame(loop);
 })();
